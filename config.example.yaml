@@ -1,0 +1,20 @@
+# record-pi configuration. Copy to /etc/record-pi/config.yaml (install.sh does this) and edit.
+
+foreground:
+  url: http://192.168.1.10:8080   # where Foreground is reached from the Pi
+  token: change-me                # Foreground's EVENT_TOKEN
+
+receiver:
+  address: ""                     # a Yamaha MusicCast receiver's IP; empty skips the receiver check
+  zone: main
+  input: av4                      # the input the turntable is on, as the receiver names it
+
+audio:
+  device: plughw:1,0              # from `arecord -l`: plughw:<card>,<device>
+  sample_seconds: 12              # Shazam fingerprints 12 seconds
+  interval_seconds: 30            # one sample every 30 seconds while a record plays
+  silence_dbfs: -45               # quieter than this is silence; find yours with `record-pi levels`
+
+recognizer:
+  name: shazam
+  confirm_matches: 1              # 2 waits for two samples in a row to agree before announcing a track

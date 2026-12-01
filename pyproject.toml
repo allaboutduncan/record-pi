@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "record-pi"
+version = "0.1.0"
+description = "Listens to a turntable on a Raspberry Pi, asks Shazam what is playing, and tells Foreground."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = ["shazamio>=0.9,<1", "PyYAML>=6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+record-pi = "record_pi.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["record_pi*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

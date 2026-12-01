@@ -1,0 +1,234 @@
+"""The listen loop, with every outside part faked."""
+import pytest
+
+from record_pi.capture import CaptureError
+from record_pi.loop import PROBE_SECONDS, PROBE_WAIT_SECONDS, Listener
+from record_pi.recognizers.base import RecognizerUnavailable, Track
+
+from .helpers import wav
+
+LOUD, QUIET = wav(0.05, 0.3), wav(0.05, 0.0)
+SO_WHAT = Track("So What", "Miles Davis", "Kind of Blue", "https://x.example/a.jpg")
+FREDDIE = Track("Freddie Freeloader", "Miles Davis", "Kind of Blue", None)
+
+
+class Parts:
+    """A receiver, sound card, recognizer and Foreground that do what the test says."""
+
+    def __init__(self, confirm=1):
+        self.on = True                # what the receiver says: True, False or None
+        self.sound = LOUD             # what the sound card hears
+        self.playing = SO_WHAT        # what Shazam answers: a Track, None, or an exception to raise
+        self.accepts = True           # whether Foreground takes posts
+        self.recorded, self.asked, self.posts = [], 0, []
+        self.now = 1000.0
+        self.listener = Listener(receiver=self, capture=self, recognizer=self, reporter=self, sample_seconds=12,
+                                 interval_seconds=30, silence_dbfs=-45.0, confirm_matches=confirm, clock=lambda: self.now)
+
+    def selected(self):
+        return self.on
+
+    def record(self, seconds):
+        self.recorded.append(seconds)
+        if isinstance(self.sound, Exception):
+            raise self.sound
+        return self.sound
+
+    def identify(self, sample):
+        self.asked += 1
+        if isinstance(self.playing, Exception):
+            raise self.playing
+        return self.playing
+
+    def track(self, track):
+        self.posts.append(("track", track.title) if self.accepts else ("track-failed", track.title))
+        return self.accepts
+
+    def audio(self, matched):
+        self.posts.append(("audio", matched))
+        return self.accepts
+
+    def passes(self, count):
+        return [self.listener.step() for _ in range(count)]
+
+
+def test_receiver_off_or_on_another_input_records_nothing():
+    parts = Parts()
+    parts.on = False
+    assert parts.listener.step() == 30
+    assert parts.recorded == [] and parts.posts == []
+
+
+def test_a_receiver_that_cannot_be_reached_does_not_stop_listening():
+    parts = Parts()
+    parts.on = None
+    parts.listener.step()
+    assert parts.posts == [("track", "So What"), ("audio", True)]
+
+
+def test_silence_is_checked_in_short_samples_and_posts_nothing():
+    parts = Parts()
+    parts.sound = QUIET
+    assert parts.passes(3) == [PROBE_WAIT_SECONDS] * 3
+    assert parts.recorded == [PROBE_SECONDS] * 3 and parts.asked == 0 and parts.posts == []
+
+
+def test_sound_after_silence_starts_a_full_sample_in_the_same_pass():
+    parts = Parts()
+    parts.sound = QUIET
+    parts.listener.step()
+    parts.sound = LOUD
+    wait = parts.listener.step()
+    assert parts.recorded == [PROBE_SECONDS, PROBE_SECONDS, 12]
+    assert parts.posts == [("track", "So What"), ("audio", True)] and wait == 18
+
+
+def test_while_a_record_plays_each_pass_is_one_full_sample():
+    parts = Parts()
+    parts.passes(3)
+    assert parts.recorded == [PROBE_SECONDS, 12, 12, 12]
+    assert parts.posts == [("track", "So What"), ("audio", True), ("audio", True), ("audio", True)]
+
+
+def test_a_new_track_is_announced_once():
+    parts = Parts()
+    parts.listener.step()
+    parts.playing = FREDDIE
+    parts.passes(2)
+    assert parts.posts == [("track", "So What"), ("audio", True), ("track", "Freddie Freeloader"), ("audio", True), ("audio", True)]
+
+
+def test_the_same_title_and_artist_in_other_letter_case_is_the_same_track():
+    parts = Parts()
+    parts.listener.step()
+    parts.playing = Track("SO WHAT ", " miles davis", "Another pressing", None)
+    parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")]
+
+
+def test_no_match_reports_sound_that_was_not_recognized():
+    parts = Parts()
+    parts.playing = None
+    parts.listener.step()
+    assert parts.posts == [("audio", False)]
+
+
+def test_a_full_sample_that_turns_out_silent_goes_back_to_short_checks():
+    parts = Parts()
+    parts.listener.step()
+    parts.sound = QUIET
+    assert parts.listener.step() == PROBE_WAIT_SECONDS
+    parts.listener.step()
+    assert parts.recorded == [PROBE_SECONDS, 12, 12, PROBE_SECONDS] and parts.posts == [("track", "So What"), ("audio", True)]
+
+
+def test_after_silence_the_same_record_is_announced_again():
+    parts = Parts()
+    parts.listener.step()
+    parts.sound = QUIET
+    parts.listener.step()
+    parts.sound = LOUD
+    parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")] * 2
+
+
+def test_a_track_foreground_did_not_accept_is_sent_again_next_pass():
+    parts = Parts()
+    parts.accepts = False
+    parts.listener.step()
+    parts.accepts = True
+    parts.passes(2)
+    assert parts.posts == [("track-failed", "So What"), ("audio", True), ("track", "So What"), ("audio", True), ("audio", True)]
+
+
+def test_shazam_out_of_reach_reports_sound_without_a_miss_and_waits_longer_each_time():
+    parts = Parts()
+    parts.playing = RecognizerUnavailable("no route")
+    parts.listener.step()                       # asked, failed: next ask no sooner than 30 s on
+    assert parts.asked == 1 and parts.posts == [("audio", None)]
+    parts.now += 20
+    parts.listener.step()                       # too soon: not asked
+    assert parts.asked == 1 and parts.posts[-1] == ("audio", None)
+    parts.now += 15
+    parts.listener.step()                       # asked again, failed again: now 60 s
+    assert parts.asked == 2
+    parts.now += 45
+    parts.listener.step()
+    assert parts.asked == 2
+    parts.now += 20
+    parts.playing = SO_WHAT
+    parts.listener.step()                       # back: asked, and the wait is forgotten
+    assert parts.asked == 3 and parts.posts[-2:] == [("track", "So What"), ("audio", True)]
+    parts.playing = RecognizerUnavailable("again")
+    parts.listener.step()
+    parts.now += 31
+    parts.listener.step()
+    assert parts.asked == 5
+
+
+def test_the_wait_for_shazam_stops_growing_at_five_minutes():
+    parts = Parts()
+    parts.playing = RecognizerUnavailable("down")
+    for _ in range(12):
+        parts.listener.step()
+        parts.now += 4000
+    assert parts.listener.retry_wait == 300
+
+
+def test_confirm_matches_two_announces_on_the_second_agreeing_sample():
+    parts = Parts(confirm=2)
+    parts.listener.step()
+    assert parts.posts == [("audio", True)]
+    parts.playing = FREDDIE                     # a different answer: start counting again
+    parts.listener.step()
+    parts.listener.step()
+    assert parts.posts == [("audio", True), ("audio", True), ("track", "Freddie Freeloader"), ("audio", True)]
+
+
+def test_a_miss_between_two_matches_restarts_the_count():
+    parts = Parts(confirm=2)
+    parts.listener.step()
+    parts.playing = None
+    parts.listener.step()
+    parts.playing = SO_WHAT
+    parts.listener.step()
+    assert not [post for post in parts.posts if post[0] == "track"]
+    parts.listener.step()
+    assert parts.posts[-2:] == [("track", "So What"), ("audio", True)]
+
+
+def test_a_recording_failure_waits_and_tries_again_without_crashing():
+    parts = Parts()
+    parts.sound = CaptureError("device busy")
+    assert parts.listener.step() == 30
+    parts.sound = LOUD
+    parts.listener.step()
+    assert parts.posts == [("track", "So What"), ("audio", True)]
+
+
+def test_a_sample_that_cannot_be_measured_is_treated_like_a_recording_failure():
+    parts = Parts()
+    parts.sound = b"not a wav"
+    assert parts.listener.step() == 30 and parts.posts == []
+
+
+def test_a_surprise_from_any_part_is_logged_and_the_loop_goes_on(caplog):
+    parts = Parts()
+    parts.playing = KeyError("surprise")
+    assert parts.listener.step() == 30
+    parts.playing = SO_WHAT
+    parts.listener.step()
+    assert parts.posts[-1] == ("audio", True) and "surprise" in caplog.text
+
+
+def test_run_sleeps_what_each_pass_asks_and_stops_when_told():
+    parts = Parts()
+    slept = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) == 3:
+            parts.listener.stop()
+
+    parts.listener.run(sleep=sleep)
+    assert slept == [18, 18, 18]

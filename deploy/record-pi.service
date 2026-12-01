@@ -1,0 +1,20 @@
+[Unit]
+Description=record-pi: identify the record that is playing and tell Foreground
+Documentation=https://github.com/allaboutduncan/record-pi
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=record-pi
+SupplementaryGroups=audio
+Environment=RECORD_PI_CONFIG=/etc/record-pi/config.yaml
+ExecStart=/opt/record-pi/venv/bin/record-pi run
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

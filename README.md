@@ -54,6 +54,8 @@ The installer adds `alsa-utils`, puts the program in `/opt/record-pi`, copies th
 4. **Check every part.** `sudo record-pi check` records one sample and tries the receiver, Shazam and Foreground. Every line should start with `ok` (or `skip` for a receiver you did not set).
 5. **Start it.** `sudo systemctl start record-pi`, then `journalctl -u record-pi -f` to watch.
 
+Only one program can record from the dongle at a time, so `levels`, `check` and `once` need the service stopped first: `sudo systemctl stop record-pi`, and `start` it again afterwards.
+
 `sudo record-pi once --save sample.wav` records one sample, prints what Shazam makes of it, and saves it so you can listen for hum or clipping. It tells Foreground nothing.
 
 ## How it decides

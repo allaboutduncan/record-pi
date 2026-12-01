@@ -47,3 +47,11 @@ def test_arecord_missing_hanging_or_silent_are_named_errors():
         Capture("x", runner=Runner(raises=subprocess.TimeoutExpired("arecord", 12))).record(2)
     with pytest.raises(CaptureError, match="no audio"):
         Capture("x", runner=Runner(stdout=b"")).record(2)
+
+
+def test_a_busy_device_says_the_service_probably_has_it():
+    runner = Runner(returncode=1, stderr=b"arecord: main:850: audio open error: Device or resource busy\n")
+    with pytest.raises(CaptureError) as caught:
+        Capture("plughw:0,0", runner=runner).record(2)
+    assert "Device or resource busy" in str(caught.value)
+    assert "sudo systemctl stop record-pi" in str(caught.value)

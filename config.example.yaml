@@ -17,4 +17,5 @@ audio:
 
 recognizer:
   name: shazam
-  confirm_matches: 1              # 2 waits for two samples in a row to agree before announcing a track
+  confirm_matches: 1              # samples that must agree before the first track after silence is shown;
+                                  # replacing a track that is already showing always takes two in a row

@@ -48,7 +48,7 @@ The installer adds `alsa-utils`, puts the program in `/opt/record-pi`, copies th
    | `audio.sample_seconds` | Length of each sample. Shazam fingerprints 12 seconds. |
    | `audio.interval_seconds` | How often a sample starts while a record plays. Default 30. |
    | `audio.silence_dbfs` | Anything quieter is silence. Set in step 3. |
-   | `recognizer.confirm_matches` | 1 announces a track on the first match. 2 waits for two samples in a row to agree. |
+   | `recognizer.confirm_matches` | How many samples in a row must agree before the first track after silence is announced. 1 is the first match; 2 is slower to start but never shows a wrong first guess. Replacing a track that is already showing always takes two. |
 
 3. **Pick the silence threshold.** `sudo record-pi levels` prints the loudness once a second. Note the number with the needle up, then in the lead-in groove, then in a quiet passage of music. Set `silence_dbfs` between the first two. If music reads below about -40, raise the dongle's input level with `alsamixer`.
 4. **Check every part.** `sudo record-pi check` records one sample and tries the receiver, Shazam and Foreground. Every line should start with `ok` (or `skip` for a receiver you did not set).
@@ -63,6 +63,9 @@ Only one program can record from the dongle at a time, so `levels`, `check` and 
 1. If the receiver says it is off or on another input, do nothing. If the receiver cannot be reached, carry on.
 2. While silent, listen for 2 seconds every 5. When there is sound, record a full sample at once.
 3. Ask Shazam. A new track is posted as `track`; every sample with sound is posted as `audio`.
+   - The first match after silence is announced at once.
+   - Shazam names a wrong track now and then. Once a track has been heard in two samples in a row, it is only replaced when two samples in a row agree on a different one, so a single wrong answer mid-song changes nothing.
+   - Whenever record-pi is unsure (a first match not yet backed up, or a different answer waiting for a second), it takes the next sample straight away instead of waiting, at most twice in a row. A real track change is therefore announced about 15 seconds after it is first heard.
 4. A sample below the threshold goes back to step 2. The next record is announced again even if it is the same one.
 
 If Shazam cannot be reached or refuses, record-pi keeps telling Foreground there is sound, without counting it as a miss, and waits longer before asking again: 30 seconds, doubling to 5 minutes. If Foreground cannot be reached, the track is sent again on the next pass.

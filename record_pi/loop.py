@@ -14,6 +14,8 @@ log = logging.getLogger("record_pi.loop")
 
 PROBE_SECONDS = 2         # while silent: listen this long...
 PROBE_WAIT_SECONDS = 5    # ...this often, so a needle drop is caught quickly
+SWITCH_MATCHES = 2        # samples in a row that must agree before a settled track is replaced
+QUICK_SAMPLES = 2         # when unsure, this many samples in a row are taken without waiting
 RETRY_FIRST_SECONDS = 30  # after Shazam fails, wait this long before asking again...
 RETRY_MAX_SECONDS = 300   # ...doubling up to this
 
@@ -34,8 +36,10 @@ class Listener:
         self._clock = clock
         self._hearing = False       # sound was heard on the last pass
         self._announced = None      # key of the last track Foreground accepted
-        self._candidate = None      # key of the track waiting to be confirmed
+        self._settled = False       # the announced track has been heard in two samples in a row
+        self._candidate = None      # key of a different track waiting to be believed
         self._agreeing = 0          # samples in a row that named the candidate
+        self._quick = 0             # samples taken without waiting since the loop was last sure
         self._retry_at = 0.0        # do not ask the recognizer before this
         self.retry_wait = 0         # the current wait after a recognizer failure
         self._stopped = False
@@ -57,7 +61,8 @@ class Listener:
             log.info("silence")
         self._hearing = False
         self._announced = self._candidate = None  # the next record is announced even if it is the same one
-        self._agreeing = 0
+        self._settled = False
+        self._agreeing = self._quick = 0
 
     def _step(self) -> float:
         if self.receiver.selected() is False:
@@ -77,6 +82,14 @@ class Listener:
         # The offset is where the sample began; the track has moved on while it was recorded and identified.
         position = None if offset is None else offset + (self._clock() - began)
         self.reporter.audio(matched, position)
+        # Unsure means a different track is waiting to be believed, or the one showing has been heard only
+        # once. Either way the next sample settles it, so take it now instead of leaving a doubt on screen.
+        unsure = self._candidate is not None or (self._announced is not None and not self._settled)
+        if unsure and self._quick < QUICK_SAMPLES:
+            self._quick += 1
+            return 0
+        if not unsure:
+            self._quick = 0
         return max(0, self.interval_seconds - self.sample_seconds)
 
     def _identify(self, sample: bytes) -> tuple[bool | None, float | None]:
@@ -99,13 +112,26 @@ class Listener:
             self._candidate, self._agreeing = None, 0
             return False, None
         key = _key(track)
-        if key != self._announced:
-            self._agreeing = self._agreeing + 1 if key == self._candidate else 1
-            self._candidate = key
-            if self._agreeing >= self.confirm_matches and self.reporter.track(track):
-                log.info("now playing: %s by %s", track.title, track.artist)
-                self._announced = key
-        return True, track.offset if key == self._announced else None
+        if key == self._announced:
+            self._settled = True
+            self._candidate, self._agreeing = None, 0
+            return True, track.offset
+        # A different answer. Shazam names a wrong track now and then, so one that is settled is only
+        # replaced when two samples in a row agree on its successor. A track heard just once has earned
+        # no such trust: the first match after the needle drops can be the wrong one too.
+        self._agreeing = self._agreeing + 1 if key == self._candidate else 1
+        self._candidate = key
+        needed = max(SWITCH_MATCHES, self.confirm_matches) if self._settled else self.confirm_matches
+        if self._agreeing < needed:
+            log.info("heard %s by %s %s; waiting for another sample to agree", track.title, track.artist,
+                     "once" if self._agreeing == 1 else f"{self._agreeing} times")
+            return True, None
+        if not self.reporter.track(track):
+            return True, None
+        log.info("now playing: %s by %s", track.title, track.artist)
+        self._announced, self._settled = key, self._agreeing >= SWITCH_MATCHES
+        self._candidate, self._agreeing = None, 0
+        return True, track.offset
 
     # ---- forever ----
 

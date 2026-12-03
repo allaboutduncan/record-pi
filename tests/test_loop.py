@@ -84,7 +84,7 @@ def test_sound_after_silence_starts_a_full_sample_in_the_same_pass():
     parts.sound = LOUD
     wait = parts.listener.step()
     assert parts.recorded == [PROBE_SECONDS, PROBE_SECONDS, 12]
-    assert parts.posts == [("track", "So What"), ("audio", True)] and wait == 18
+    assert parts.posts == [("track", "So What"), ("audio", True)] and wait == 0
 
 
 def test_while_a_record_plays_each_pass_is_one_full_sample():
@@ -94,12 +94,91 @@ def test_while_a_record_plays_each_pass_is_one_full_sample():
     assert parts.posts == [("track", "So What"), ("audio", True), ("audio", True), ("audio", True)]
 
 
-def test_a_new_track_is_announced_once():
+def test_the_first_track_after_silence_is_announced_on_the_first_match():
     parts = Parts()
     parts.listener.step()
+    assert parts.posts == [("track", "So What"), ("audio", True)]
+
+
+def test_a_track_that_is_showing_is_replaced_only_when_two_samples_in_a_row_agree():
+    parts = Parts()
+    parts.passes(2)                              # So What, heard twice: settled
     parts.playing = FREDDIE
+    parts.listener.step()                        # heard once: not believed yet
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")]
+    parts.listener.step()                        # heard again: believed
+    parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What"), ("track", "Freddie Freeloader")]
+    assert parts.posts[-3:] == [("track", "Freddie Freeloader"), ("audio", True), ("audio", True)]
+
+
+def test_one_wrong_match_in_the_middle_of_a_song_changes_nothing(caplog):
+    import logging
+    parts = Parts()
     parts.passes(2)
-    assert parts.posts == [("track", "So What"), ("audio", True), ("track", "Freddie Freeloader"), ("audio", True), ("audio", True)]
+    with caplog.at_level(logging.INFO):
+        for wrong in (Track("Amoureux solitaires", "Lio"), SO_WHAT, Track("One On One", "The Knocks"), SO_WHAT):
+            parts.playing = wrong
+            parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")]
+    assert "Amoureux solitaires by Lio" in caplog.text and "once" in caplog.text
+
+
+def test_two_different_wrong_matches_in_a_row_change_nothing():
+    parts = Parts()
+    parts.passes(2)
+    for wrong in (Track("Amoureux solitaires", "Lio"), Track("One On One", "The Knocks"), SO_WHAT):
+        parts.playing = wrong
+        parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")]
+
+
+def test_a_miss_between_two_matches_of_a_new_track_restarts_the_count():
+    parts = Parts()
+    parts.passes(2)
+    for heard in (FREDDIE, None, FREDDIE):
+        parts.playing = heard
+        parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")]
+    parts.listener.step()
+    assert parts.posts[-2:] == [("track", "Freddie Freeloader"), ("audio", True)]
+
+
+def test_a_first_track_heard_only_once_gives_way_to_the_next_match():
+    # The first match after the needle drops can be the wrong one too. Until a second sample backs it,
+    # the next different match replaces it at once, so a wrong first guess is corrected in one sample.
+    parts = Parts()
+    parts.playing = Track("Amoureux solitaires", "Lio")
+    parts.listener.step()
+    parts.playing = SO_WHAT
+    parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "Amoureux solitaires"), ("track", "So What")]
+    parts.playing = FREDDIE                      # So What has been heard once: still not settled
+    parts.listener.step()
+    assert parts.posts[-2] == ("track", "Freddie Freeloader")
+
+
+def test_when_unsure_the_next_sample_is_taken_at_once():
+    parts = Parts()
+    assert parts.listener.step() == 0            # first track, heard once: check it straight away
+    assert parts.listener.step() == 18           # heard twice: back to the usual pace
+    parts.playing = FREDDIE
+    assert parts.listener.step() == 0            # a different answer: ask again at once
+    assert parts.listener.step() == 18           # confirmed by that second sample
+
+
+def test_quick_samples_are_limited_so_a_muddle_cannot_flood_shazam():
+    parts = Parts()
+    parts.passes(2)
+    waits = []
+    for n in range(6):                           # a different wrong answer every time
+        parts.playing = Track(f"Wrong {n}", "Nobody")
+        waits.append(parts.listener.step())
+    assert waits == [0, 0, 18, 18, 18, 18]
+    parts.playing = SO_WHAT
+    assert parts.listener.step() == 18
+    parts.playing = FREDDIE
+    assert parts.listener.step() == 0            # sure again in between, so quick samples are allowed again
 
 
 def test_the_same_title_and_artist_in_other_letter_case_is_the_same_track():
@@ -235,7 +314,7 @@ def test_run_sleeps_what_each_pass_asks_and_stops_when_told():
             parts.listener.stop()
 
     parts.listener.run(sleep=sleep)
-    assert slept == [18, 18, 18]
+    assert slept == [0, 18, 18]
 
 
 # ---- position in the track, for lyrics ----
@@ -268,5 +347,6 @@ def test_no_position_is_sent_for_a_track_foreground_has_not_been_told_about():
     assert parts.positions == [None, 73.0]
     parts.accepts = False
     parts.playing = Track("Freddie Freeloader", "Miles Davis", None, None, 10.0)
-    parts.listener.step()                    # Foreground refused the new track
-    assert parts.positions[-1] is None
+    parts.listener.step()                    # heard once
+    parts.listener.step()                    # heard twice, but Foreground refused the new track
+    assert parts.positions[-2:] == [None, None]

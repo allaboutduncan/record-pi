@@ -9,6 +9,7 @@ class Track:
     artist: str
     album: str | None = None
     art_url: str | None = None
+    offset: float | None = None  # seconds into the track at which the sample began, when the service says
 
 
 class RecognizerUnavailable(Exception):

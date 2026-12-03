@@ -32,6 +32,18 @@ def _cover(images) -> str | None:
     return None
 
 
+MAX_OFFSET_SECONDS = 6 * 3600
+
+
+def _offset(matches) -> float | None:
+    """Where in the track the sample began, from the first match."""
+    first = matches[0] if isinstance(matches, list) and matches else None
+    value = first.get("offset") if isinstance(first, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_OFFSET_SECONDS:
+        return None
+    return float(value)
+
+
 def parse(answer: object) -> Track | None:
     """Read Shazam's answer. None means Shazam answered and knows no match."""
     if not isinstance(answer, dict):
@@ -42,7 +54,7 @@ def parse(answer: object) -> Track | None:
     title, artist = _text(track.get("title")), _text(track.get("subtitle"))
     if not title or not artist:
         return None
-    return Track(title, artist, _album(track.get("sections")), _cover(track.get("images")))
+    return Track(title, artist, _album(track.get("sections")), _cover(track.get("images")), _offset(answer.get("matches")))
 
 
 def _shazam():

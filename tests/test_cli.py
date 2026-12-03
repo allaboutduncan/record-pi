@@ -14,7 +14,7 @@ class Fakes:
     def __init__(self):
         self.sound = wav(0.05, 0.3)
         self.receiver_status = {"response_code": 0, "power": "on", "input": "av4"}
-        self.playing = Track("So What", "Miles Davis", "Kind of Blue", None)
+        self.playing = Track("So What", "Miles Davis", "Kind of Blue", None, 73.4)
         self.accepts = True
         self.address = "10.0.0.9"
         self.wanted_input = "av4"
@@ -106,7 +106,14 @@ def test_once_prints_what_it_heard_and_can_save_the_sample(tmp_path):
     code, text = run(cli.once, fakes, save=str(target))
     assert code == 0 and fakes.recorded == [12]
     assert "-13.5 dBFS" in text and "So What" in text and "Miles Davis" in text and "Kind of Blue" in text
+    assert "position: 1:13 into the track" in text
     assert target.read_bytes() == fakes.sound
+
+
+def test_once_says_when_shazam_gave_no_position():
+    fakes = Fakes()
+    fakes.playing = Track("So What", "Miles Davis")
+    assert "position: not given" in run(cli.once, fakes)[1]
 
 
 def test_once_reports_no_match_and_failures():

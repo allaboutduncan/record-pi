@@ -53,6 +53,15 @@ def test_audio_says_matched_missed_or_nothing():
     ]
 
 
+def test_audio_can_say_how_far_into_the_track_playback_is():
+    opener = Opener()
+    r = reporter(opener)
+    r.audio(True, position=73.44)
+    r.audio(True, position=None)
+    r.audio(False, position=12.0)       # a position with no match means nothing: left out
+    assert [opener.sent(n)[3]["data"] for n in range(3)] == [{"matched": True, "position": 73.4}, {"matched": True}, {"matched": False}]
+
+
 def test_a_refused_or_failed_post_is_false_and_never_raises(caplog):
     refused = urllib.error.HTTPError("http://x", 401, "UNAUTHORIZED", {}, io.BytesIO(b'{"error": "missing or wrong token"}'))
     with caplog.at_level(logging.WARNING):

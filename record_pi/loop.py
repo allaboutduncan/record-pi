@@ -68,28 +68,36 @@ class Listener:
                 return PROBE_WAIT_SECONDS
             log.info("sound")
             self._hearing = True
+        began = self._clock()
         sample = self.capture.record(self.sample_seconds)
         if dbfs(sample) < self.silence_dbfs:
             self._silent()
             return PROBE_WAIT_SECONDS
-        self.reporter.audio(self._identify(sample))
+        matched, offset = self._identify(sample)
+        # The offset is where the sample began; the track has moved on while it was recorded and identified.
+        position = None if offset is None else offset + (self._clock() - began)
+        self.reporter.audio(matched, position)
         return max(0, self.interval_seconds - self.sample_seconds)
 
-    def _identify(self, sample: bytes) -> bool | None:
-        """Ask what the sample is and announce a new track. True matched, False no match, None could not ask."""
+    def _identify(self, sample: bytes) -> tuple[bool | None, float | None]:
+        """Ask what the sample is and announce a new track.
+
+        Returns (matched, offset). matched: True matched, False no match, None could not ask.
+        offset: seconds into the track at which the sample began, only for the track Foreground is showing.
+        """
         if self._clock() < self._retry_at:
-            return None
+            return None, None
         try:
             track = self.recognizer.identify(sample)
         except RecognizerUnavailable as exc:
             self.retry_wait = min(RETRY_MAX_SECONDS, self.retry_wait * 2 or RETRY_FIRST_SECONDS)
             self._retry_at = self._clock() + self.retry_wait
             log.warning("recognizer unavailable (%s); asking again in %d s", exc, self.retry_wait)
-            return None
+            return None, None
         self.retry_wait, self._retry_at = 0, 0.0
         if track is None:
             self._candidate, self._agreeing = None, 0
-            return False
+            return False, None
         key = _key(track)
         if key != self._announced:
             self._agreeing = self._agreeing + 1 if key == self._candidate else 1
@@ -97,7 +105,7 @@ class Listener:
             if self._agreeing >= self.confirm_matches and self.reporter.track(track):
                 log.info("now playing: %s by %s", track.title, track.artist)
                 self._announced = key
-        return True
+        return True, track.offset if key == self._announced else None
 
     # ---- forever ----
 

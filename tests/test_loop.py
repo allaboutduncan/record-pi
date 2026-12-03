@@ -20,7 +20,8 @@ class Parts:
         self.sound = LOUD             # what the sound card hears
         self.playing = SO_WHAT        # what Shazam answers: a Track, None, or an exception to raise
         self.accepts = True           # whether Foreground takes posts
-        self.recorded, self.asked, self.posts = [], 0, []
+        self.recorded, self.asked, self.posts, self.positions = [], 0, [], []
+        self.real_time = 0            # 1 makes recording and asking take time on the clock
         self.now = 1000.0
         self.listener = Listener(receiver=self, capture=self, recognizer=self, reporter=self, sample_seconds=12,
                                  interval_seconds=30, silence_dbfs=-45.0, confirm_matches=confirm, clock=lambda: self.now)
@@ -30,12 +31,14 @@ class Parts:
 
     def record(self, seconds):
         self.recorded.append(seconds)
+        self.now += seconds * self.real_time      # recording takes as long as it records
         if isinstance(self.sound, Exception):
             raise self.sound
         return self.sound
 
     def identify(self, sample):
         self.asked += 1
+        self.now += 3 * self.real_time                # asking takes a few seconds
         if isinstance(self.playing, Exception):
             raise self.playing
         return self.playing
@@ -44,8 +47,9 @@ class Parts:
         self.posts.append(("track", track.title) if self.accepts else ("track-failed", track.title))
         return self.accepts
 
-    def audio(self, matched):
+    def audio(self, matched, position=None):
         self.posts.append(("audio", matched))
+        self.positions.append(position)
         return self.accepts
 
     def passes(self, count):
@@ -232,3 +236,37 @@ def test_run_sleeps_what_each_pass_asks_and_stops_when_told():
 
     parts.listener.run(sleep=sleep)
     assert slept == [18, 18, 18]
+
+
+# ---- position in the track, for lyrics ----
+
+AT_73 = Track("So What", "Miles Davis", "Kind of Blue", None, 73.0)
+
+
+def test_the_position_sent_is_where_the_track_is_by_the_time_it_is_posted():
+    parts = Parts()
+    parts.playing = AT_73
+    parts.real_time = 1
+    parts.listener.step()
+    # The sample began 73 s in; recording took 12 s and asking 3 s, so the track is now 88 s in.
+    assert parts.posts == [("track", "So What"), ("audio", True)] and parts.positions == [88.0]
+
+
+def test_no_position_is_sent_when_shazam_gave_none_or_there_was_no_match():
+    parts = Parts()
+    parts.listener.step()
+    parts.playing = None
+    parts.listener.step()
+    assert parts.positions == [None, None]
+
+
+def test_no_position_is_sent_for_a_track_foreground_has_not_been_told_about():
+    parts = Parts(confirm=2)
+    parts.playing = AT_73
+    parts.listener.step()                    # first sample: not announced yet
+    parts.listener.step()                    # second: announced, so the position means something
+    assert parts.positions == [None, 73.0]
+    parts.accepts = False
+    parts.playing = Track("Freddie Freeloader", "Miles Davis", None, None, 10.0)
+    parts.listener.step()                    # Foreground refused the new track
+    assert parts.positions[-1] is None

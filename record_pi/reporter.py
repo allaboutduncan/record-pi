@@ -43,9 +43,15 @@ class Reporter:
         """The recognized track changed. True when Foreground accepted it."""
         return self._post("track", {"title": track.title, "artist": track.artist, "album": track.album, "art_url": track.art_url})
 
-    def audio(self, matched: bool | None) -> bool:
-        """Sound was heard. matched: True recognized, False not recognized, None could not ask."""
-        return self._post("audio", {} if matched is None else {"matched": matched})
+    def audio(self, matched: bool | None, position: float | None = None) -> bool:
+        """Sound was heard. matched: True recognized, False not recognized, None could not ask.
+
+        position is how many seconds into the track playback is right now; only sent with a match.
+        """
+        data = {} if matched is None else {"matched": matched}
+        if matched is True and position is not None:
+            data["position"] = round(position, 1)
+        return self._post("audio", data)
 
     def ping(self) -> bool:
         """Check the address and token with an event no widget acts on."""

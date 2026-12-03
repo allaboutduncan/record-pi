@@ -56,7 +56,7 @@ The installer adds `alsa-utils`, puts the program in `/opt/record-pi`, copies th
 
 Only one program can record from the dongle at a time, so `levels`, `check` and `once` need the service stopped first: `sudo systemctl stop record-pi`, and `start` it again afterwards.
 
-`sudo record-pi once --save sample.wav` records one sample, prints what Shazam makes of it, and saves it so you can listen for hum or clipping. It tells Foreground nothing.
+`sudo record-pi once --save sample.wav` records one sample, prints what Shazam makes of it (including how far into the track it was), and saves it so you can listen for hum or clipping. It tells Foreground nothing.
 
 ## How it decides
 
@@ -74,7 +74,7 @@ All go to `POST <foreground.url>/api/events/now-playing` with `Authorization: Be
 | Body | When |
 | --- | --- |
 | `{"event":"track","data":{"title","artist","album","art_url"}}` | The recognized track changed |
-| `{"event":"audio","data":{"matched":true}}` | A sample had sound and was recognized |
+| `{"event":"audio","data":{"matched":true,"position":88.0}}` | A sample had sound and was recognized. `position` is how many seconds into the track playback is at the moment of posting; Foreground uses it to follow lyrics. It is left out when Shazam gives none. |
 | `{"event":"audio","data":{"matched":false}}` | A sample had sound and was not recognized |
 | `{"event":"audio","data":{}}` | A sample had sound and Shazam could not be asked |
 

@@ -105,6 +105,10 @@ def once(parts: Parts, out=print, save: str | None = None) -> int:
         out("no match")
     else:
         out(f"title:  {track.title}\nartist: {track.artist}\nalbum:  {track.album or '-'}\ncover:  {track.art_url or '-'}")
+        if track.offset is None:
+            out("position: not given (lyrics in Foreground cannot follow the music without it)")
+        else:
+            out(f"position: {int(track.offset) // 60}:{int(track.offset) % 60:02d} into the track when the sample began")
     return 0
 
 

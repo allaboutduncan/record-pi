@@ -18,7 +18,17 @@ ANSWER = {
 
 
 def test_a_match_becomes_title_artist_album_and_cover():
-    assert parse(ANSWER) == Track("So What", "Miles Davis", "Kind of Blue", "https://is1.mzstatic.com/a/800x800cc.jpg")
+    assert parse(ANSWER) == Track("So What", "Miles Davis", "Kind of Blue", "https://is1.mzstatic.com/a/800x800cc.jpg", 12.3)
+
+
+@pytest.mark.parametrize("matches", [None, [], "x", [7], [{}], [{"offset": "soon"}], [{"offset": -4}], [{"offset": True}], [{"offset": 90000}]])
+def test_a_missing_or_odd_position_is_left_out(matches):
+    track = parse({"matches": matches, "track": ANSWER["track"]})
+    assert track.title == "So What" and track.offset is None
+
+
+def test_the_position_is_where_in_the_track_the_sample_began():
+    assert parse({"matches": [{"offset": 73}, {"offset": 5}], "track": ANSWER["track"]}).offset == 73.0
 
 
 def test_the_smaller_cover_is_used_when_there_is_no_large_one():

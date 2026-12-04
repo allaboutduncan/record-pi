@@ -144,18 +144,27 @@ def test_a_miss_between_two_matches_of_a_new_track_restarts_the_count():
     assert parts.posts[-2:] == [("track", "Freddie Freeloader"), ("audio", True)]
 
 
-def test_a_first_track_heard_only_once_gives_way_to_the_next_match():
-    # The first match after the needle drops can be the wrong one too. Until a second sample backs it,
-    # the next different match replaces it at once, so a wrong first guess is corrected in one sample.
+def test_a_first_track_heard_only_once_is_replaced_only_when_two_samples_in_a_row_agree():
+    # A track heard once is not settled, but it is showing. Replacing it on one different answer let a
+    # noisy run of matches flip the screen on every sample (right, wrong, wrong, right, wrong...).
+    parts = Parts()
+    parts.listener.step()                        # So What, heard once
+    for wrong in (Track("Amoureux solitaires", "Lio"), Track("One On One", "The Knocks"), SO_WHAT,
+                  Track("Wrong", "Nobody"), Track("Also wrong", "Nobody"), Track("Wrong again", "Nobody")):
+        parts.playing = wrong
+        parts.listener.step()
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "So What")]
+
+
+def test_a_wrong_first_guess_gives_way_when_two_samples_in_a_row_agree():
     parts = Parts()
     parts.playing = Track("Amoureux solitaires", "Lio")
     parts.listener.step()
     parts.playing = SO_WHAT
+    assert parts.listener.step() == 0            # one sample disagrees: ask again at once
+    assert [post for post in parts.posts if post[0] == "track"] == [("track", "Amoureux solitaires")]
     parts.listener.step()
     assert [post for post in parts.posts if post[0] == "track"] == [("track", "Amoureux solitaires"), ("track", "So What")]
-    parts.playing = FREDDIE                      # So What has been heard once: still not settled
-    parts.listener.step()
-    assert parts.posts[-2] == ("track", "Freddie Freeloader")
 
 
 def test_when_unsure_the_next_sample_is_taken_at_once():

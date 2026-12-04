@@ -85,7 +85,10 @@ All go to `POST <foreground.url>/api/events/now-playing` with `Authorization: Be
 
 A Pi with enough power (a Pi 4 or 5; a Zero 2 W is too small for Chromium) can also be the screen: plugged into the TV by HDMI, it boots straight into Foreground, full screen, with nobody touching it. It is separate from record-pi itself, so it works with or without a turntable.
 
+From the record-pi checkout (not the foreground one):
+
 ```bash
+cd ~/record-pi
 sudo bash deploy/kiosk.sh http://192.168.1.10:8080
 ```
 
@@ -110,8 +113,8 @@ To show a different address, run the script again with it. Run it with no addres
    sudo apt-get update && sudo apt-get full-upgrade -y
    sudo apt-get install -y git
    git clone https://github.com/allaboutduncan/record-pi.git
-   cd record-pi
    ```
+   This puts record-pi in `~/record-pi`. Its scripts, `deploy/install.sh` and `deploy/kiosk.sh`, are run from there.
 5. **Run Foreground on the Pi.** Skip this if Foreground runs on another machine. Docker adds little on top of Foreground itself (the container is an ordinary process; the daemon takes a few tens of MB), and Foreground's image builds on the Pi as it is.
    ```bash
    curl -fsSL https://get.docker.com | sudo sh
@@ -126,8 +129,8 @@ To show a different address, run the script again with it. Run it with no addres
    cd ~/record-pi
    ```
    The container starts at every boot by itself (`restart: unless-stopped`). Set up widgets from your phone or computer at `http://record-pi.local:8080/settings`, and place `now-playing`.
-6. **Install record-pi** and set it up as in [Install](#install) and [Set up](#set-up). With Foreground on the Pi, `foreground.url` is `http://localhost:8080` and `foreground.token` is the `EVENT_TOKEN` you set. On a Pi 4 the HDMI and headphone outputs take the first sound card numbers, so the dongle is often card 2 or 3. `arecord -L` lists names that do not move when other cards come and go; use one such as `plughw:CARD=Device,DEV=0` for `audio.device`.
-7. **Start the screen.** `sudo bash deploy/kiosk.sh http://localhost:8080`, or the other machine's address if Foreground runs there.
+6. **Install record-pi:** `cd ~/record-pi && sudo bash deploy/install.sh`, then set it up as in [Install](#install) and [Set up](#set-up). With Foreground on the Pi, `foreground.url` is `http://localhost:8080` and `foreground.token` is the `EVENT_TOKEN` you set. On a Pi 4 the HDMI and headphone outputs take the first sound card numbers, so the dongle is often card 2 or 3. `arecord -L` lists names that do not move when other cards come and go; use one such as `plughw:CARD=Device,DEV=0` for `audio.device`.
+7. **Start the screen.** `cd ~/record-pi && sudo bash deploy/kiosk.sh http://localhost:8080`, or the other machine's address if Foreground runs there.
 8. **Reboot to check.** `sudo reboot`. The TV should show Foreground within a minute or two (the screen waits for the container), and record-pi starts listening on its own.
 
 Chromium uses far more memory than Foreground or record-pi. A 2 GB Pi 4 should manage all three (not yet measured); 4 GB leaves room to spare.

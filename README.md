@@ -13,7 +13,7 @@ Every 30 seconds while a record plays, record-pi records 12 seconds, identifies 
 
 ## What you need
 
-- A Raspberry Pi with Wi-Fi, running **Raspberry Pi OS Lite (64-bit)**. Built for a Pi Zero 2 W.
+- A Raspberry Pi with Wi-Fi, running **Raspberry Pi OS Lite (64-bit)**. Built for a Pi Zero 2 W. A Pi 4 can also [show Foreground on the TV](#show-foreground-on-the-tv) over HDMI.
 - A USB audio input (any RCA-to-USB capture dongle) fed with **line level** audio: after the phono preamp, not straight from the turntable. A micro-USB OTG adapter if the Pi is a Zero.
 - RCA Y-splitters, so the receiver still gets the signal.
 - A running Foreground with `EVENT_TOKEN` set and the `now-playing` widget placed.
@@ -81,6 +81,43 @@ All go to `POST <foreground.url>/api/events/now-playing` with `Authorization: Be
 | `{"event":"audio","data":{"matched":false}}` | A sample had sound and was not recognized |
 | `{"event":"audio","data":{}}` | A sample had sound and Shazam could not be asked |
 
+## Show Foreground on the TV
+
+A Pi with enough power (a Pi 4 or 5; a Zero 2 W is too small for Chromium) can also be the screen: plugged into the TV by HDMI, it boots straight into Foreground, full screen, with nobody touching it. It is separate from record-pi itself, so it works with or without a turntable.
+
+```bash
+sudo bash deploy/kiosk.sh http://192.168.1.10:8080
+```
+
+Give the address of the Foreground display page as the Pi reaches it: the machine running Foreground and its port, or `http://localhost:8080` when Foreground runs on this Pi.
+
+The script installs [cage](https://github.com/cage-kiosk/cage) (a compositor that shows one program full screen) and Chromium, adds a `kiosk` user, and enables `foreground-kiosk.service`, which runs Chromium in kiosk mode on the first console in place of its login prompt. That gives you:
+
+- **Boots into Foreground.** The Pi starts the screen at every boot, with no desktop and no sign-in.
+- **Recovers by itself.** If Chromium crashes or is closed, the service starts it again within 5 seconds. If Foreground is not answering yet (after a power cut both come up together), the screen stays black and tries every 5 seconds instead of showing an error page. Once the page is open, Foreground reconnects by itself after a server restart.
+- **Never blanks.** There is no screen saver in cage, and `consoleblank=0` is added to `cmdline.txt` for the console.
+- **No pointer.** Foreground's display page hides the mouse pointer, and without a mouse there is none to show.
+
+To show a different address, run the script again with it. Run it with no address after `git pull` to upgrade and keep the one you set. `journalctl -u foreground-kiosk -f` shows what the screen is doing, and `sudo systemctl restart foreground-kiosk` reloads it.
+
+### From a blank SD card (Pi 4, no keyboard)
+
+1. **Write the card.** In [Raspberry Pi Imager](https://www.raspberrypi.com/software/) choose Raspberry Pi 4, then **Raspberry Pi OS (other) → Raspberry Pi OS Lite (64-bit)**. When it offers OS customisation, set a hostname (`record-pi`), a user name and password, your Wi-Fi (or skip it and plug in Ethernet), your time zone, and turn on **SSH**.
+2. **Plug it in.** HDMI to the TV (the port next to the USB-C power socket, HDMI 0), the USB audio dongle into a USB port, then power. The first boot takes a couple of minutes.
+3. **Connect from your computer.** `ssh <user>@record-pi.local` (or the Pi's IP address from your router).
+4. **Update and fetch.**
+   ```bash
+   sudo apt-get update && sudo apt-get full-upgrade -y
+   sudo apt-get install -y git
+   git clone https://github.com/allaboutduncan/record-pi.git
+   cd record-pi
+   ```
+5. **Install record-pi** and set it up as in [Install](#install) and [Set up](#set-up). On a Pi 4 the HDMI and headphone outputs take the first sound card numbers, so the dongle is often card 2 or 3. `arecord -L` lists names that do not move when other cards come and go; use one such as `plughw:CARD=Device,DEV=0` for `audio.device`.
+6. **Start the screen.** `sudo bash deploy/kiosk.sh http://<foreground address>:8080`
+7. **Reboot to check.** `sudo reboot`. The TV should show Foreground within a minute or so, and record-pi starts listening on its own.
+
+If the TV shows nothing after a reboot, the Pi may have started while the TV was off or on another input and found no screen. cage notices a screen that appears later, but if it does not, `sudo systemctl restart foreground-kiosk` over SSH brings it back. If the picture is cut off at the edges, turn off overscan in the TV's picture settings (often called "Just scan", "Screen fit" or "1:1").
+
 ## Things to know
 
 - **Shazam is reached through [ShazamIO](https://github.com/shazamio/ShazamIO), which uses Shazam's unofficial API.** It can change or throttle without notice. Recognizers sit behind one small interface (`record_pi/recognizers/base.py`); a service with an official API would be one more file there and a new `recognizer.name`.
@@ -106,11 +143,11 @@ The tests need no Pi, receiver, sound card or network: every outside part is han
 | `record_pi/reporter.py` | Post events to Foreground |
 | `record_pi/loop.py` | The listen loop |
 | `record_pi/cli.py` | `record-pi run`, `check`, `once`, `levels` |
-| `deploy/` | The systemd unit and the installer |
+| `deploy/` | The systemd unit and the installer; `kiosk.sh`, `kiosk-launch.sh` and `foreground-kiosk.service` for the TV screen |
 
 ## Not yet verified on real hardware
 
-Written and tested against fakes and against a local Foreground. Still to be confirmed on a Pi: recording through `arecord` from a real dongle, the Yamaha status answer and its input names, Shazam's live answers and how it treats a request every 30 seconds, and how long a pass takes on a Zero 2 W.
+Written and tested against fakes and against a local Foreground. Still to be confirmed on a Pi: the TV screen (`deploy/kiosk.sh`), which has not run on a Pi yet, recording through `arecord` from a real dongle, the Yamaha status answer and its input names, Shazam's live answers and how it treats a request every 30 seconds, and how long a pass takes on a Zero 2 W.
 
 ## License
 

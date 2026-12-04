@@ -112,9 +112,25 @@ To show a different address, run the script again with it. Run it with no addres
    git clone https://github.com/allaboutduncan/record-pi.git
    cd record-pi
    ```
-5. **Install record-pi** and set it up as in [Install](#install) and [Set up](#set-up). On a Pi 4 the HDMI and headphone outputs take the first sound card numbers, so the dongle is often card 2 or 3. `arecord -L` lists names that do not move when other cards come and go; use one such as `plughw:CARD=Device,DEV=0` for `audio.device`.
-6. **Start the screen.** `sudo bash deploy/kiosk.sh http://<foreground address>:8080`
-7. **Reboot to check.** `sudo reboot`. The TV should show Foreground within a minute or so, and record-pi starts listening on its own.
+5. **Run Foreground on the Pi.** Skip this if Foreground runs on another machine. Docker adds little on top of Foreground itself (the container is an ordinary process; the daemon takes a few tens of MB), and Foreground's image builds on the Pi as it is.
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER && exit
+   ```
+   Connect again with `ssh` so the group takes effect, then:
+   ```bash
+   git clone https://github.com/allaboutduncan/foreground.git
+   cd foreground
+   nano docker-compose.yml        # set EVENT_TOKEN and TZ (for example America/Chicago)
+   docker compose up -d --build   # a few minutes the first time
+   cd ~/record-pi
+   ```
+   The container starts at every boot by itself (`restart: unless-stopped`). Set up widgets from your phone or computer at `http://record-pi.local:8080/settings`, and place `now-playing`.
+6. **Install record-pi** and set it up as in [Install](#install) and [Set up](#set-up). With Foreground on the Pi, `foreground.url` is `http://localhost:8080` and `foreground.token` is the `EVENT_TOKEN` you set. On a Pi 4 the HDMI and headphone outputs take the first sound card numbers, so the dongle is often card 2 or 3. `arecord -L` lists names that do not move when other cards come and go; use one such as `plughw:CARD=Device,DEV=0` for `audio.device`.
+7. **Start the screen.** `sudo bash deploy/kiosk.sh http://localhost:8080`, or the other machine's address if Foreground runs there.
+8. **Reboot to check.** `sudo reboot`. The TV should show Foreground within a minute or two (the screen waits for the container), and record-pi starts listening on its own.
+
+Chromium uses far more memory than Foreground or record-pi. A 2 GB Pi 4 should manage all three (not yet measured); 4 GB leaves room to spare.
 
 If the TV shows nothing after a reboot, the Pi may have started while the TV was off or on another input and found no screen. cage notices a screen that appears later, but if it does not, `sudo systemctl restart foreground-kiosk` over SSH brings it back. If the picture is cut off at the edges, turn off overscan in the TV's picture settings (often called "Just scan", "Screen fit" or "1:1").
 

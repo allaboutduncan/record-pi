@@ -116,12 +116,14 @@ class Listener:
             self._settled = True
             self._candidate, self._agreeing = None, 0
             return True, track.offset
-        # A different answer. Shazam names a wrong track now and then, so one that is settled is only
-        # replaced when two samples in a row agree on its successor. A track heard just once has earned
-        # no such trust: the first match after the needle drops can be the wrong one too.
+        # A different answer. Shazam names a wrong track now and then, so a track that is showing is only
+        # replaced when two samples in a row agree on its successor, even if it has been heard just once:
+        # otherwise a run of scattered wrong answers would each be announced in turn. Only the first track
+        # after silence, with nothing showing, goes up on confirm_matches.
         self._agreeing = self._agreeing + 1 if key == self._candidate else 1
         self._candidate = key
-        needed = max(SWITCH_MATCHES, self.confirm_matches) if self._settled else self.confirm_matches
+        showing = self._announced is not None
+        needed = max(SWITCH_MATCHES, self.confirm_matches) if showing else self.confirm_matches
         if self._agreeing < needed:
             log.info("heard %s by %s %s; waiting for another sample to agree", track.title, track.artist,
                      "once" if self._agreeing == 1 else f"{self._agreeing} times")

@@ -64,7 +64,7 @@ Only one program can record from the dongle at a time, so `levels`, `check` and 
 2. While silent, listen for 2 seconds every 5. When there is sound, record a full sample at once.
 3. Ask Shazam. A new track is posted as `track`; every sample with sound is posted as `audio`.
    - The first match after silence is announced at once.
-   - Shazam names a wrong track now and then. Once a track has been heard in two samples in a row, it is only replaced when two samples in a row agree on a different one, so a single wrong answer mid-song changes nothing.
+   - Shazam names a wrong track now and then. A track that is showing, even one heard only once, is only replaced when two samples in a row agree on a different one, so scattered wrong answers mid-song change nothing. A wrong first guess is therefore corrected after two samples, about 25 seconds.
    - Whenever record-pi is unsure (a first match not yet backed up, or a different answer waiting for a second), it takes the next sample straight away instead of waiting, at most twice in a row. A real track change is therefore announced about 15 seconds after it is first heard.
 4. A sample below the threshold goes back to step 2. The next record is announced again even if it is the same one.
 

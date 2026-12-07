@@ -152,7 +152,7 @@ If the TV shows nothing after a reboot, the Pi may have started while the TV was
 
 ## Things to know
 
-- **Shazam is reached through [ShazamIO](https://github.com/shazamio/ShazamIO), which uses Shazam's unofficial API.** It can change or throttle without notice. Recognizers sit behind one small interface (`record_pi/recognizers/base.py`); a service with an official API would be one more file there and a new `recognizer.name`.
+- **Shazam is reached through [ShazamIO](https://github.com/shazamio/ShazamIO), which uses Shazam's unofficial API.** It can change or throttle without notice. When Shazam throttles (HTTP 429) the log says `RateLimited` and record-pi waits 30 seconds, doubling up to 5 minutes, before asking again; a `TimeoutError` means Shazam took more than 20 seconds to answer. Recognizers sit behind one small interface (`record_pi/recognizers/base.py`); a service with an official API would be one more file there and a new `recognizer.name`.
 - The receiver check needs the receiver's **network standby** on, or it stops answering when it is off. An unreachable receiver is treated as "carry on", so the silence threshold still decides.
 - Whatever plays on the turntable's input is identified, record or not.
 

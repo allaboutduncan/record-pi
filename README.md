@@ -70,6 +70,17 @@ Only one program can record from the dongle at a time, so `levels`, `check` and 
 
 If Shazam cannot be reached or refuses, record-pi keeps telling Foreground there is sound, without counting it as a miss, and waits longer before asking again: 30 seconds, doubling to 5 minutes. If Foreground cannot be reached, the track is sent again on the next pass.
 
+### The live sound, for Foreground's visualizer
+
+The service keeps one `arecord` running for as long as it runs, and splits what it hears: the samples above are taken from it, and the same sound goes live to Foreground's `visualizer` widget, so its MilkDrop patterns move with the record. Only one program can record from the dongle, so this is the only way both can hear it.
+
+- Twenty times a second it takes the newest 1024 samples (23 ms, what MilkDrop looks at for each frame): each channel's waveform averaged down to 128 points, which keeps the bass and middle, and one figure for how much treble there is, which Foreground adds back as noise.
+- Every 100 ms the new frames are posted as one `levels` event, about 1 KB, on a thread of their own, so a slow answer never holds up listening. Nothing is sent while the turntable is silent (after a 2-second tail). If Foreground does not answer, it waits 5 seconds before trying again.
+- Turn it off with `foreground.live_audio: false`. The visualizer then falls back to its own made-up beat.
+- The sound reaches the screen about 0.1 to 0.2 seconds late: close enough to look in time.
+
+While the service runs it holds the dongle, so stop it before `record-pi check`, `once` or `levels`, as before.
+
 ### Events sent to Foreground
 
 All go to `POST <foreground.url>/api/events/now-playing` with `Authorization: Bearer <token>`.
@@ -80,6 +91,8 @@ All go to `POST <foreground.url>/api/events/now-playing` with `Authorization: Be
 | `{"event":"audio","data":{"matched":true,"position":88.0}}` | A sample had sound and was recognized. `position` is how many seconds into the track playback is at the moment of posting; Foreground uses it to follow lyrics. It is left out when Shazam gives none. |
 | `{"event":"audio","data":{"matched":false}}` | A sample had sound and was not recognized |
 | `{"event":"audio","data":{}}` | A sample had sound and Shazam could not be asked |
+
+The live sound goes to `POST <foreground.url>/api/events/visualizer` instead: `{"event":"levels","data":{"rate":20,"frames":[{"l":"<base64>","r":"<base64>","hi":0.12}, ...]}}`. `l` and `r` are 128 signed bytes each (full scale is 127), `hi` is from 0 to 1. Foregrounds without the visualizer answer 404, which is logged once and retried every 5 seconds.
 
 ## Show Foreground on the TV
 
@@ -156,7 +169,9 @@ The tests need no Pi, receiver, sound card or network: every outside part is han
 | --- | --- |
 | `record_pi/config.py` | Read and check `config.yaml`; report every problem at once |
 | `record_pi/levels.py` | Loudness of a WAV sample in dBFS |
-| `record_pi/capture.py` | Record from an ALSA device with `arecord` |
+| `record_pi/capture.py` | Record from an ALSA device with `arecord` (the CLI's check, once and levels) |
+| `record_pi/stream.py` | The one `arecord` the service keeps running: samples for the loop, every chunk to the live sound |
+| `record_pi/live.py` | Frames of the live sound, posted to Foreground's visualizer |
 | `record_pi/receiver.py` | Ask a Yamaha MusicCast receiver for power and input |
 | `record_pi/recognizers/` | The `Recognizer` interface and the Shazam adapter |
 | `record_pi/reporter.py` | Post events to Foreground |
@@ -166,7 +181,7 @@ The tests need no Pi, receiver, sound card or network: every outside part is han
 
 ## Not yet verified on real hardware
 
-Written and tested against fakes and against a local Foreground. Still to be confirmed on a Pi: the TV screen (`deploy/kiosk.sh`), which has not run on a Pi yet, recording through `arecord` from a real dongle, the Yamaha status answer and its input names, Shazam's live answers and how it treats a request every 30 seconds, and how long a pass takes on a Zero 2 W.
+Written and tested against fakes and against a local Foreground. Still to be confirmed on a Pi: the TV screen (`deploy/kiosk.sh`), which has not run on a Pi yet, recording through `arecord` from a real dongle, the Yamaha status answer and its input names, Shazam's live answers and how it treats a request every 30 seconds, the CPU the live sound takes on the Pi (pure Python, about 20,000 samples a second), and how long a pass takes on a Zero 2 W.
 
 ## License
 

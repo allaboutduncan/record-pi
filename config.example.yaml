@@ -3,6 +3,7 @@
 foreground:
   url: http://192.168.1.10:8080   # where Foreground is reached from the Pi
   token: change-me                # Foreground's EVENT_TOKEN
+  live_audio: true                # send the live sound to Foreground's visualizer, 20 frames a second
 
 receiver:
   address: ""                     # a Yamaha MusicCast receiver's IP; empty skips the receiver check

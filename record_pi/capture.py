@@ -10,6 +10,14 @@ class CaptureError(Exception):
     """A recording could not be made."""
 
 
+def explain(reason: str) -> str:
+    """arecord's last line, with what to do when the device is busy."""
+    if "busy" in reason.lower():  # one program at a time can record from a device
+        reason += (". Something else is recording from it, most likely the record-pi service: "
+                   "sudo systemctl stop record-pi, and start it again afterwards")
+    return reason
+
+
 class Capture:
     def __init__(self, device: str, runner=subprocess.run):
         self.device = device
@@ -31,10 +39,7 @@ class Capture:
             raise CaptureError(f"arecord could not be run: {exc}") from None
         if done.returncode != 0:
             said = (done.stderr or b"").decode("utf-8", "replace").strip().splitlines()
-            reason = said[-1] if said else "no reason given"
-            if "busy" in reason.lower():  # one program at a time can record from a device
-                reason += (". Something else is recording from it, most likely the record-pi service: "
-                           "sudo systemctl stop record-pi, and start it again afterwards")
+            reason = explain(said[-1]) if said else "no reason given"
             raise CaptureError(f"recording from {self.device} failed: {reason}")
         if not done.stdout:
             raise CaptureError(f"recording from {self.device} returned no audio")

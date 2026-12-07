@@ -8,11 +8,13 @@ from dataclasses import dataclass
 from .capture import Capture, CaptureError
 from .config import DEFAULT_PATH, Config, ConfigError, load_config
 from .levels import LevelError, dbfs
+from .live import LiveAudio
 from .loop import Listener
 from .receiver import Receiver
 from .recognizers import make_recognizer
 from .recognizers.base import RecognizerUnavailable
-from .reporter import Reporter
+from .reporter import LIVE_TIMEOUT_SECONDS, LIVE_WIDGET, Reporter
+from .stream import StreamCapture
 
 
 @dataclass
@@ -130,21 +132,34 @@ def levels(parts: Parts, out=print, count: int | None = None) -> int:
     return 0
 
 
-def run(parts: Parts, out=print) -> int:
+def stream_for(config: Config, stream_class=StreamCapture, live_class=LiveAudio, reporter_class=Reporter):
+    """The one arecord the service keeps running, with the live sound split off to the visualizer when wanted."""
+    live = None
+    if config.live_audio:
+        reporter = reporter_class(config.foreground_url, config.foreground_token, widget=LIVE_WIDGET, timeout=LIVE_TIMEOUT_SECONDS)
+        live = live_class(reporter, config.silence_dbfs)
+    return stream_class(config.device, on_audio=live.feed if live else None)
+
+
+def run(parts: Parts, out=print, stream_for=stream_for) -> int:
     """Listen until stopped. This is what the service runs."""
     config = parts.config
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s", stream=sys.stderr)
     logging.getLogger("record_pi").info(
-        "listening on %s every %d s, reporting to %s, receiver check %s",
+        "listening on %s every %d s, reporting to %s, receiver check %s, live sound to the visualizer %s",
         config.device, config.interval_seconds, config.foreground_url,
         f"on ({config.receiver_address}, {config.receiver_input})" if config.receiver_address else "off",
+        "on" if config.live_audio else "off",
     )
-    listener = Listener(parts.receiver, parts.capture, parts.recognizer, parts.reporter, config.sample_seconds,
+    stream = stream_for(config).start()   # one arecord for the whole run: samples and the live sound share it
+    listener = Listener(parts.receiver, stream, parts.recognizer, parts.reporter, config.sample_seconds,
                         config.interval_seconds, config.silence_dbfs, config.confirm_matches)
     try:
         listener.run()
     except KeyboardInterrupt:
         pass
+    finally:
+        stream.stop()
     return 0
 
 

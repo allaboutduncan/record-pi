@@ -11,8 +11,14 @@ def test_defaults_fill_everything_but_the_foreground_address_and_token():
         foreground_url="http://10.0.0.2:8675", foreground_token="t0ken",
         receiver_address="", receiver_zone="main", receiver_input="av4",
         device="plughw:1,0", sample_seconds=12, interval_seconds=30, silence_dbfs=-45.0,
-        recognizer="shazam", confirm_matches=1,
+        recognizer="shazam", confirm_matches=1, live_audio=True,
     )
+
+
+def test_live_audio_can_be_switched_off_and_must_be_true_or_false():
+    assert parse_config({"foreground": {**GOOD["foreground"], "live_audio": False}}).live_audio is False
+    with pytest.raises(ConfigError, match="live_audio must be true or false"):
+        parse_config({"foreground": {**GOOD["foreground"], "live_audio": "yes"}})
 
 
 def test_every_setting_can_be_set():

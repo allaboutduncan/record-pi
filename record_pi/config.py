@@ -32,6 +32,7 @@ class Config:
     silence_dbfs: float
     recognizer: str
     confirm_matches: int
+    live_audio: bool = True
 
 
 def _section(raw: dict, name: str, problems: list[str]) -> dict:
@@ -105,10 +106,14 @@ def parse_config(raw: object) -> Config:
     if name not in RECOGNIZERS:
         problems.append(f"recognizer.name must be one of: {', '.join(RECOGNIZERS)}")
     confirm = _number(recognizer, "recognizer", "confirm_matches", 1, 1, 5, problems)
+    live = foreground.get("live_audio", True)
+    if not isinstance(live, bool):
+        problems.append("foreground.live_audio must be true or false")
+        live = True
 
     if problems:
         raise ConfigError(problems)
-    return Config(url, token, address, zone, wanted_input, device, sample, interval, silence, name, confirm)
+    return Config(url, token, address, zone, wanted_input, device, sample, interval, silence, name, confirm, live)
 
 
 def load_config(path: str | Path) -> Config:

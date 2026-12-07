@@ -9,11 +9,15 @@ from .recognizers.base import Track
 log = logging.getLogger("record_pi.reporter")
 TIMEOUT_SECONDS = 6
 WIDGET = "now-playing"
+LIVE_WIDGET = "visualizer"
+LIVE_TIMEOUT_SECONDS = 1   # live sound is only worth anything now
 
 
 class Reporter:
-    def __init__(self, url: str, token: str, opener=urllib.request.urlopen):
-        self._endpoint = f"{url.rstrip('/')}/api/events/{WIDGET}"
+    def __init__(self, url: str, token: str, opener=urllib.request.urlopen, widget: str = WIDGET,
+                 timeout: float = TIMEOUT_SECONDS):
+        self._endpoint = f"{url.rstrip('/')}/api/events/{widget}"
+        self._timeout = timeout
         self._token = token
         self._open = opener
         self._last_failure = None
@@ -24,7 +28,7 @@ class Reporter:
             "Authorization": f"Bearer {self._token}", "Content-Type": "application/json",
         })
         try:
-            with self._open(request, timeout=TIMEOUT_SECONDS) as response:
+            with self._open(request, timeout=self._timeout) as response:
                 status = getattr(response, "status", 200)
             failure = None if 200 <= status < 300 else f"Foreground answered {status}"
         except urllib.error.HTTPError as exc:
@@ -52,6 +56,10 @@ class Reporter:
         if matched is True and position is not None:
             data["position"] = round(position, 1)
         return self._post("audio", data)
+
+    def live(self, batch: dict) -> bool:
+        """Frames of the live sound, for the visualizer: {"rate", "frames": [{"l", "r", "hi"}]}."""
+        return self._post("levels", batch)
 
     def ping(self) -> bool:
         """Check the address and token with an event no widget acts on."""

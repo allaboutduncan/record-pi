@@ -171,3 +171,43 @@ def test_no_command_prints_help_and_exits_2(capsys):
     with pytest.raises(SystemExit) as caught:
         cli.main([])
     assert caught.value.code == 2
+
+
+def test_run_listens_through_one_stream_with_the_live_sound_split_off(monkeypatch):
+    from record_pi.config import parse_config as parse
+
+    made = {}
+
+    class Stream:
+        def __init__(self, device, on_audio=None):
+            made["device"], made["on_audio"], made["stopped"] = device, on_audio, False
+
+        def start(self):
+            return self
+
+        def stop(self):
+            made["stopped"] = True
+
+        def record(self, seconds):
+            raise KeyboardInterrupt   # end the run at the first sample
+
+    class Live:
+        def __init__(self, reporter, silence):
+            made["reporter"], made["silence"] = reporter, silence
+
+        def feed(self, chunk):
+            pass
+
+    def stream_for(config):
+        return cli.stream_for(config, stream_class=Stream, live_class=Live)
+
+    fakes = Fakes()
+    fakes.receiver_status = None
+    assert cli.run(fakes.parts(), stream_for=stream_for) == 0
+    assert made["device"] == "plughw:1,0" and made["stopped"] is True and made["on_audio"] is not None
+    assert made["reporter"]._endpoint == "http://10.0.0.2:8675/api/events/visualizer" and made["silence"] == -45.0
+
+    quiet = parse({"foreground": {"url": "http://10.0.0.2:8675", "token": "t", "live_audio": False}})
+    made.clear()
+    cli.stream_for(quiet, stream_class=Stream, live_class=Live)
+    assert made["on_audio"] is None and "reporter" not in made

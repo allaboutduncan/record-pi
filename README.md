@@ -112,7 +112,7 @@ The script installs [cage](https://github.com/cage-kiosk/cage) (a compositor tha
 - **Boots into Foreground.** The Pi starts the screen at every boot, with no desktop and no sign-in.
 - **Recovers by itself.** If Chromium crashes or is closed, the service starts it again within 5 seconds. If Foreground is not answering yet (after a power cut both come up together), the screen stays black and tries every 5 seconds instead of showing an error page. Once the page is open, Foreground reconnects by itself after a server restart.
 - **Never blanks.** There is no screen saver in cage, and `consoleblank=0` is added to `cmdline.txt` for the console.
-- **No pointer.** Foreground's display page hides the mouse pointer, and without a mouse there is none to show.
+- **No pointer.** The kiosk user's cursor theme is invisible (`deploy/blank-cursor.py` writes it to `/home/kiosk/.icons/default`), so no arrow shows even when something the Pi takes for a mouse is plugged in, before the page loads, or over a page that does not hide it. An existing screen picks this up when you run `sudo bash deploy/kiosk.sh` again.
 
 To show a different address, run the script again with it. Run it with no address after `git pull` to upgrade and keep the one you set. `journalctl -u foreground-kiosk -f` shows what the screen is doing, and `sudo systemctl restart foreground-kiosk` reloads it.
 

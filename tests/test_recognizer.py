@@ -1,8 +1,10 @@
+import asyncio
+
 import pytest
 
 from record_pi.recognizers import make_recognizer
 from record_pi.recognizers.base import RecognizerUnavailable, Track
-from record_pi.recognizers.shazam import ShazamRecognizer, parse
+from record_pi.recognizers.shazam import ShazamRecognizer, _shazam, parse
 
 ANSWER = {
     "matches": [{"id": "1", "offset": 12.3}],
@@ -106,3 +108,44 @@ def test_a_recognizer_is_made_by_name():
 def test_the_real_library_is_what_identify_uses_by_default():
     import shazamio
     assert isinstance(ShazamRecognizer()._client(), shazamio.Shazam)
+
+
+def test_a_throttled_request_is_reported_at_once_not_retried_into_a_timeout():
+    """shazamio retries a 429 up to 20 times by itself, which only ever showed up as our TimeoutError."""
+    import time
+    from aiohttp import web
+    from shazamio.exceptions import RateLimited
+
+    asked = []
+
+    async def throttled(request):
+        asked.append(request.method)
+        return web.Response(status=429)
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/", throttled)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = runner.addresses[0][1]
+        try:
+            async with _shazam() as shazam:
+                began = time.monotonic()
+                with pytest.raises(RateLimited):
+                    await shazam.http_client.request("POST", f"http://127.0.0.1:{port}/", json={})
+                return time.monotonic() - began
+        finally:
+            await runner.cleanup()
+
+    took = asyncio.run(go())
+    assert asked == ["POST"] and took < 2
+
+
+def test_a_server_error_is_tried_again_a_little_but_well_inside_the_timeout():
+    from record_pi.recognizers.shazam import TIMEOUT_SECONDS
+    options = _shazam().http_client.retry_options
+    assert 429 not in options.statuses and 503 in options.statuses
+    waits = sum(options.get_timeout(attempt) for attempt in range(1, options.attempts + 1))
+    assert options.attempts <= 3 and waits < TIMEOUT_SECONDS / 4

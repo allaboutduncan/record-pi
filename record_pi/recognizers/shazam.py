@@ -57,9 +57,20 @@ def parse(answer: object) -> Track | None:
     return Track(title, artist, _album(track.get("sections")), _cover(track.get("images")), _offset(answer.get("matches")))
 
 
+# shazamio on its own tries a request 20 times, waiting up to 60 s between tries, and counts 429 (too many
+# requests) among the answers worth trying again. A throttled Pi then only ever saw our TimeoutError, never
+# why. Here a 429 is reported at once (the listen loop backs off from 30 s to 5 minutes), and a server error
+# or dropped connection is tried once more, quickly.
+RETRY_ATTEMPTS = 2
+RETRY_STATUSES = {500, 502, 503, 504}
+
+
 def _shazam():
-    from shazamio import Shazam  # imported late: it is large, and tests of other parts never need it
-    return Shazam()
+    # imported late: it is large, and tests of other parts never need it
+    from aiohttp_retry import ExponentialRetry
+    from shazamio import HTTPClient, Shazam
+    retry = ExponentialRetry(attempts=RETRY_ATTEMPTS, start_timeout=0.5, max_timeout=2, statuses=RETRY_STATUSES)
+    return Shazam(http_client=HTTPClient(retry_options=retry))
 
 
 class ShazamRecognizer:

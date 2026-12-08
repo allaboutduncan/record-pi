@@ -49,6 +49,12 @@ for group in video render input audio; do
   fi
 done
 
+echo "==> No pointer on the screen"
+# The kiosk user's default cursor theme is made invisible, so neither cage nor Chromium can draw an
+# arrow in the middle of the TV, whatever is plugged in and whatever the page does.
+python3 "$SOURCE/deploy/blank-cursor.py" /home/kiosk/.icons/default
+chown -R kiosk:kiosk /home/kiosk/.icons
+
 echo "==> Launcher and address"
 install -D -m 755 "$SOURCE/deploy/kiosk-launch.sh" "$LAUNCHER"
 mkdir -p /etc/record-pi

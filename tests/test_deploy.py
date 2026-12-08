@@ -63,3 +63,47 @@ def test_the_kiosk_installer_checks_the_address_and_turns_off_blanking():
     assert "https\\?://" in KIOSK or "http://*|https://*" in KIOSK
     assert "consoleblank=0" in KIOSK
     assert "systemctl set-default graphical.target" in KIOSK
+
+
+def _blank_cursor_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("blank_cursor", ROOT / "deploy" / "blank-cursor.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_kiosk_gets_an_invisible_cursor_theme_for_cage_and_chromium():
+    assert 'python3 "$SOURCE/deploy/blank-cursor.py" /home/kiosk/.icons/default' in KIOSK
+    assert KIOSK.index("useradd") < KIOSK.index("blank-cursor.py")
+    assert "Environment=XCURSOR_THEME=default XCURSOR_SIZE=24" in KIOSK_UNIT
+
+
+def test_every_cursor_in_the_blank_theme_is_one_transparent_pixel(tmp_path):
+    import ctypes
+    import ctypes.util
+
+    blank = _blank_cursor_module()
+    blank.write_theme(str(tmp_path / "default"))
+    blank.write_theme(str(tmp_path / "default"))   # running kiosk.sh again replaces it without failing
+    cursors = tmp_path / "default" / "cursors"
+    assert {"default", "left_ptr", "pointer", "text", "wait", "grab"} <= {p.name for p in cursors.iterdir()}
+    assert (tmp_path / "default" / "index.theme").read_text().startswith("[Icon Theme]")
+
+    name = ctypes.util.find_library("Xcursor")
+    if name is None:
+        import pytest
+        pytest.skip("libXcursor is not installed to read the file back")
+
+    class Image(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_uint32), ("size", ctypes.c_uint32), ("width", ctypes.c_uint32),
+                    ("height", ctypes.c_uint32), ("xhot", ctypes.c_uint32), ("yhot", ctypes.c_uint32),
+                    ("delay", ctypes.c_uint32), ("pixels", ctypes.POINTER(ctypes.c_uint32))]
+
+    xcursor = ctypes.CDLL(name)
+    xcursor.XcursorFilenameLoadImage.restype = ctypes.POINTER(Image)
+    xcursor.XcursorFilenameLoadImage.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    for cursor in ("default", "left_ptr", "pointer"):
+        image = xcursor.XcursorFilenameLoadImage(str(cursors / cursor).encode(), 24)
+        assert image, cursor
+        assert (image.contents.width, image.contents.height, image.contents.pixels[0]) == (1, 1, 0)

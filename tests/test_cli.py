@@ -173,7 +173,7 @@ def test_no_command_prints_help_and_exits_2(capsys):
     assert caught.value.code == 2
 
 
-def test_run_listens_through_one_stream_with_the_live_sound_split_off(monkeypatch):
+def test_run_listens_through_one_stream_with_the_quiet_watched_and_the_live_sound_split_off(monkeypatch):
     from record_pi.config import parse_config as parse
 
     made = {}
@@ -196,18 +196,29 @@ def test_run_listens_through_one_stream_with_the_live_sound_split_off(monkeypatc
             made["reporter"], made["silence"] = reporter, silence
 
         def feed(self, chunk):
-            pass
+            made.setdefault("live_chunks", []).append(chunk)
+
+    class Quiet:
+        def __init__(self, reporter, silence):
+            made["quiet_reporter"] = reporter
+
+        def feed(self, chunk):
+            made.setdefault("quiet_chunks", []).append(chunk)
+            raise RuntimeError("a broken feed")    # must not keep the chunk from the live sound
 
     def stream_for(config):
-        return cli.stream_for(config, stream_class=Stream, live_class=Live)
+        return cli.stream_for(config, stream_class=Stream, live_class=Live, quiet_class=Quiet)
 
     fakes = Fakes()
     fakes.receiver_status = None
     assert cli.run(fakes.parts(), stream_for=stream_for) == 0
     assert made["device"] == "plughw:1,0" and made["stopped"] is True and made["on_audio"] is not None
     assert made["reporter"]._endpoint == "http://10.0.0.2:8675/api/events/visualizer" and made["silence"] == -45.0
+    assert made["quiet_reporter"]._endpoint == "http://10.0.0.2:8675/api/events/now-playing"
+    made["on_audio"](b"abcd")
+    assert made["quiet_chunks"] == [b"abcd"] and made["live_chunks"] == [b"abcd"]
 
     quiet = parse({"foreground": {"url": "http://10.0.0.2:8675", "token": "t", "live_audio": False}})
     made.clear()
-    cli.stream_for(quiet, stream_class=Stream, live_class=Live)
-    assert made["on_audio"] is None and "reporter" not in made
+    cli.stream_for(quiet, stream_class=Stream, live_class=Live, quiet_class=Quiet)
+    assert made["on_audio"] is not None and "reporter" not in made and "quiet_reporter" in made

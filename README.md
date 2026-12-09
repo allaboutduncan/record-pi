@@ -79,6 +79,12 @@ The service keeps one `arecord` running for as long as it runs, and splits what 
 - Turn it off with `foreground.live_audio: false`. The visualizer then falls back to its own made-up beat.
 - The sound reaches the screen about 0.1 to 0.2 seconds late: close enough to look in time.
 
+### The quiet between songs
+
+The same stream is watched for quiet, 50 ms at a time, because the listen loop judges a whole 12-second sample and cannot hear the few seconds of quiet groove between two songs. When the sound stays under `silence_dbfs` for a second, record-pi posts `quiet`; when it comes back (for at least 0.2 seconds, so a click in the groove does not count), it posts `sound` with how long it was quiet. Foreground uses these to move on to the next song on the side the moment it starts, before Shazam has named it, and to stop guessing while the needle is up. record-pi only reports what it hears; the guessing is Foreground's.
+
+On one record tested, the groove between two songs read about -54 dBFS against music at -20, with a fade-out that kept the level under -33 for about 18 seconds in all.
+
 While the service runs it holds the dongle, so stop it before `record-pi check`, `once` or `levels`, as before.
 
 ### Events sent to Foreground
@@ -88,9 +94,11 @@ All go to `POST <foreground.url>/api/events/now-playing` with `Authorization: Be
 | Body | When |
 | --- | --- |
 | `{"event":"track","data":{"title","artist","album","art_url"}}` | The recognized track changed |
-| `{"event":"audio","data":{"matched":true,"position":88.0}}` | A sample had sound and was recognized. `position` is how many seconds into the track playback is at the moment of posting; Foreground uses it to follow lyrics. It is left out when Shazam gives none. |
+| `{"event":"audio","data":{"matched":true,"title":"So What","artist":"Miles Davis","position":88.0}}` | A sample had sound and was recognized. `title` and `artist` are what it matched, whether or not that track has been announced yet: Foreground may be showing a song it guessed, and checks it against every match. `position` is how many seconds into that song playback is at the moment of posting; Foreground uses it to follow lyrics. It is left out when Shazam gives none. Needs a Foreground that reads `title` here (from December 2026); an older one would lay a new song's position on the song before for a sample or two. |
 | `{"event":"audio","data":{"matched":false}}` | A sample had sound and was not recognized |
 | `{"event":"audio","data":{}}` | A sample had sound and Shazam could not be asked |
+| `{"event":"quiet","data":{"for":1.0}}` | The sound has stayed under the silence threshold for a second |
+| `{"event":"sound","data":{"after":18.0}}` | The sound is back after that many seconds of quiet. No `after` the first time sound is heard. |
 
 The live sound goes to `POST <foreground.url>/api/events/visualizer` instead: `{"event":"levels","data":{"rate":20,"frames":[{"l":"<base64>","r":"<base64>","hi":0.12}, ...]}}`. `l` and `r` are 128 signed bytes each (full scale is 127), `hi` is from 0 to 1. Foregrounds without the visualizer answer 404, which is logged once and retried every 5 seconds.
 
@@ -170,8 +178,9 @@ The tests need no Pi, receiver, sound card or network: every outside part is han
 | `record_pi/config.py` | Read and check `config.yaml`; report every problem at once |
 | `record_pi/levels.py` | Loudness of a WAV sample in dBFS |
 | `record_pi/capture.py` | Record from an ALSA device with `arecord` (the CLI's check, once and levels) |
-| `record_pi/stream.py` | The one `arecord` the service keeps running: samples for the loop, every chunk to the live sound |
+| `record_pi/stream.py` | The one `arecord` the service keeps running: samples for the loop, every chunk to the quiet watch and the live sound |
 | `record_pi/live.py` | Frames of the live sound, posted to Foreground's visualizer |
+| `record_pi/quiet.py` | The quiet between songs: `quiet` and `sound`, posted to now-playing |
 | `record_pi/receiver.py` | Ask a Yamaha MusicCast receiver for power and input |
 | `record_pi/recognizers/` | The `Recognizer` interface and the Shazam adapter |
 | `record_pi/reporter.py` | Post events to Foreground |

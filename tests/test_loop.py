@@ -20,7 +20,7 @@ class Parts:
         self.sound = LOUD             # what the sound card hears
         self.playing = SO_WHAT        # what Shazam answers: a Track, None, or an exception to raise
         self.accepts = True           # whether Foreground takes posts
-        self.recorded, self.asked, self.posts, self.positions = [], 0, [], []
+        self.recorded, self.asked, self.posts, self.positions, self.named = [], 0, [], [], []
         self.real_time = 0            # 1 makes recording and asking take time on the clock
         self.now = 1000.0
         self.listener = Listener(receiver=self, capture=self, recognizer=self, reporter=self, sample_seconds=12,
@@ -47,9 +47,10 @@ class Parts:
         self.posts.append(("track", track.title) if self.accepts else ("track-failed", track.title))
         return self.accepts
 
-    def audio(self, matched, position=None):
+    def audio(self, matched, position=None, track=None):
         self.posts.append(("audio", matched))
         self.positions.append(position)
+        self.named.append(track.title if track else None)
         return self.accepts
 
     def passes(self, count):
@@ -348,14 +349,26 @@ def test_no_position_is_sent_when_shazam_gave_none_or_there_was_no_match():
     assert parts.positions == [None, None]
 
 
-def test_no_position_is_sent_for_a_track_foreground_has_not_been_told_about():
+def test_every_match_is_reported_with_its_title_and_position_announced_or_not():
+    # Foreground may be showing a song it guessed is next on the side; it needs every match, named, to confirm
+    # or correct the guess, before record-pi itself is sure enough to announce it.
     parts = Parts(confirm=2)
     parts.playing = AT_73
     parts.listener.step()                    # first sample: not announced yet
-    parts.listener.step()                    # second: announced, so the position means something
-    assert parts.positions == [None, 73.0]
+    parts.listener.step()                    # second: announced
+    assert parts.positions == [73.0, 73.0] and parts.named == ["So What", "So What"]
+    assert parts.posts.count(("track", "So What")) == 1
     parts.accepts = False
     parts.playing = Track("Freddie Freeloader", "Miles Davis", None, None, 10.0)
     parts.listener.step()                    # heard once
     parts.listener.step()                    # heard twice, but Foreground refused the new track
-    assert parts.positions[-2:] == [None, None]
+    assert parts.positions[-2:] == [10.0, 10.0] and parts.named[-2:] == ["Freddie Freeloader"] * 2
+
+
+def test_no_match_and_no_answer_name_nothing():
+    parts = Parts()
+    parts.playing = None
+    parts.listener.step()
+    parts.playing = RecognizerUnavailable("down")
+    parts.listener.step()
+    assert parts.named == [None, None]

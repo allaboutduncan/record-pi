@@ -78,10 +78,11 @@ class Listener:
         if dbfs(sample) < self.silence_dbfs:
             self._silent()
             return PROBE_WAIT_SECONDS
-        matched, offset = self._identify(sample)
+        matched, track = self._identify(sample)
+        offset = track.offset if track is not None else None
         # The offset is where the sample began; the track has moved on while it was recorded and identified.
         position = None if offset is None else offset + (self._clock() - began)
-        self.reporter.audio(matched, position)
+        self.reporter.audio(matched, position, track)
         # Unsure means a different track is waiting to be believed, or the one showing has been heard only
         # once. Either way the next sample settles it, so take it now instead of leaving a doubt on screen.
         unsure = self._candidate is not None or (self._announced is not None and not self._settled)
@@ -92,11 +93,13 @@ class Listener:
             self._quick = 0
         return max(0, self.interval_seconds - self.sample_seconds)
 
-    def _identify(self, sample: bytes) -> tuple[bool | None, float | None]:
+    def _identify(self, sample: bytes) -> tuple[bool | None, object]:
         """Ask what the sample is and announce a new track.
 
-        Returns (matched, offset). matched: True matched, False no match, None could not ask.
-        offset: seconds into the track at which the sample began, only for the track Foreground is showing.
+        Returns (matched, track). matched: True matched, False no match, None could not ask. track: what the
+        sample matched, whether or not it is the one announced. Its offset is where in it the sample began.
+        Foreground may be showing a song it guessed is next on the side, so every match is reported with
+        its title, and Foreground decides whether it is the song on show.
         """
         if self._clock() < self._retry_at:
             return None, None
@@ -115,7 +118,7 @@ class Listener:
         if key == self._announced:
             self._settled = True
             self._candidate, self._agreeing = None, 0
-            return True, track.offset
+            return True, track
         # A different answer. Shazam names a wrong track now and then, so a track that is showing is only
         # replaced when two samples in a row agree on its successor, even if it has been heard just once:
         # otherwise a run of scattered wrong answers would each be announced in turn. Only the first track
@@ -127,13 +130,12 @@ class Listener:
         if self._agreeing < needed:
             log.info("heard %s by %s %s; waiting for another sample to agree", track.title, track.artist,
                      "once" if self._agreeing == 1 else f"{self._agreeing} times")
-            return True, None
-        if not self.reporter.track(track):
-            return True, None
-        log.info("now playing: %s by %s", track.title, track.artist)
-        self._announced, self._settled = key, self._agreeing >= SWITCH_MATCHES
-        self._candidate, self._agreeing = None, 0
-        return True, track.offset
+            return True, track
+        if self.reporter.track(track):
+            log.info("now playing: %s by %s", track.title, track.artist)
+            self._announced, self._settled = key, self._agreeing >= SWITCH_MATCHES
+            self._candidate, self._agreeing = None, 0
+        return True, track
 
     # ---- forever ----
 

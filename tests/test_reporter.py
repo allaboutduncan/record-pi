@@ -90,3 +90,21 @@ def test_ping_checks_the_token_without_bringing_anything_forward():
     opener = Opener()
     assert reporter(opener).ping() is True
     assert opener.sent()[3] == {"event": "record-pi-check", "data": {}}
+
+
+def test_audio_names_the_song_it_matched():
+    opener = Opener()
+    r = reporter(opener)
+    r.audio(True, position=10.0, track=Track("So What", "Miles Davis"))
+    r.audio(False, track=Track("So What", "Miles Davis"))       # no match names nothing
+    assert [opener.sent(n)[3]["data"] for n in range(2)] == [
+        {"matched": True, "title": "So What", "artist": "Miles Davis", "position": 10.0}, {"matched": False}]
+
+
+def test_quiet_and_sound_go_to_now_playing():
+    opener = Opener()
+    r = reporter(opener)
+    assert r.quiet(1.04) and r.sound(17.96) and r.sound()
+    assert [opener.sent(n)[3] for n in range(3)] == [
+        {"event": "quiet", "data": {"for": 1.0}}, {"event": "sound", "data": {"after": 18.0}}, {"event": "sound", "data": {}}]
+    assert opener.sent()[0] == "http://10.0.0.2:8675/api/events/now-playing"

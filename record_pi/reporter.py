@@ -47,15 +47,27 @@ class Reporter:
         """The recognized track changed. True when Foreground accepted it."""
         return self._post("track", {"title": track.title, "artist": track.artist, "album": track.album, "art_url": track.art_url})
 
-    def audio(self, matched: bool | None, position: float | None = None) -> bool:
+    def audio(self, matched: bool | None, position: float | None = None, track: Track | None = None) -> bool:
         """Sound was heard. matched: True recognized, False not recognized, None could not ask.
 
-        position is how many seconds into the track playback is right now; only sent with a match.
+        track is what the sample matched, sent as its title and artist, so Foreground can tell whether the
+        match is for the song it shows. position is how many seconds into that song playback is right now.
+        Both are only sent with a match.
         """
         data = {} if matched is None else {"matched": matched}
+        if matched is True and track is not None:
+            data["title"], data["artist"] = track.title, track.artist
         if matched is True and position is not None:
             data["position"] = round(position, 1)
         return self._post("audio", data)
+
+    def quiet(self, seconds: float) -> bool:
+        """The sound has stayed under the silence threshold this many seconds."""
+        return self._post("quiet", {"for": round(seconds, 1)})
+
+    def sound(self, after: float | None = None) -> bool:
+        """The sound is back, after this many seconds of quiet (None: there was no quiet to measure)."""
+        return self._post("sound", {} if after is None else {"after": round(after, 1)})
 
     def live(self, batch: dict) -> bool:
         """Frames of the live sound, for the visualizer: {"rate", "frames": [{"l", "r", "hi"}]}."""

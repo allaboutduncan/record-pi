@@ -9,6 +9,7 @@ from .capture import Capture, CaptureError
 from .config import DEFAULT_PATH, Config, ConfigError, load_config
 from .levels import LevelError, dbfs
 from .live import LiveAudio
+from .quiet import QuietWatch
 from .loop import Listener
 from .receiver import Receiver
 from .recognizers import make_recognizer
@@ -132,13 +133,24 @@ def levels(parts: Parts, out=print, count: int | None = None) -> int:
     return 0
 
 
-def stream_for(config: Config, stream_class=StreamCapture, live_class=LiveAudio, reporter_class=Reporter):
-    """The one arecord the service keeps running, with the live sound split off to the visualizer when wanted."""
-    live = None
+def stream_for(config: Config, stream_class=StreamCapture, live_class=LiveAudio, reporter_class=Reporter,
+               quiet_class=QuietWatch):
+    """The one arecord the service keeps running. What it hears is also watched for quiet (the gaps between
+    songs, told to now-playing) and, when wanted, split off to the visualizer as the live sound."""
+    quiet = quiet_class(reporter_class(config.foreground_url, config.foreground_token), config.silence_dbfs)
+    feeds = [quiet.feed]
     if config.live_audio:
         reporter = reporter_class(config.foreground_url, config.foreground_token, widget=LIVE_WIDGET, timeout=LIVE_TIMEOUT_SECONDS)
-        live = live_class(reporter, config.silence_dbfs)
-    return stream_class(config.device, on_audio=live.feed if live else None)
+        feeds.append(live_class(reporter, config.silence_dbfs).feed)
+
+    def on_audio(chunk: bytes) -> None:
+        for feed in feeds:
+            try:
+                feed(chunk)
+            except Exception:  # one listener failing must not starve the other
+                logging.getLogger("record_pi").exception("an audio feed failed")
+
+    return stream_class(config.device, on_audio=on_audio)
 
 
 def run(parts: Parts, out=print, stream_for=stream_for) -> int:
